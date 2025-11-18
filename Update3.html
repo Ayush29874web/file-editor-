@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>File Editor with PDF & DOCX Save</title>
+
+<!-- 🧩 External libraries for PDF & DOCX -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/docx/8.0.1/docx.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+  :root{--bg:#0f1724;--card:#0b1220;--accent:#3b82f6;--muted:#94a3b8;--text:#e6eef8}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Inter,system-ui,Arial;background:linear-gradient(180deg,#071122 0%, #071827 100%);color:var(--text);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+  .app{width:100%;max-width:1000px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:12px;padding:18px;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+  header{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+  h1{font-size:18px;margin:0}
+  .controls{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  input[type="text"], select{padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:var(--text);min-width:140px}
+  button{padding:9px 12px;border-radius:8px;border:0;background:var(--accent);color:white;cursor:pointer}
+  button.secondary{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--text)}
+  textarea{width:100%;height:62vh;resize:vertical;padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:#03101a;color:var(--text);font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, "Roboto Mono", monospace;font-size:14px;line-height:1.5}
+  .sidebar{background:rgba(255,255,255,0.02);padding:12px;border-radius:8px;min-height:62vh;display:flex;flex-direction:column;gap:10px}
+  .status{font-size:13px;color:var(--muted);margin-top:auto}
+  .hint{font-size:12px;color:var(--muted)}
+  @media (max-width:900px){ .editor-wrap{grid-template-columns:1fr;}.sidebar{min-height:auto;height:auto} }
+  .editor-wrap{display:block;}
+  #findReplaceBox{display:none;background:rgba(255,255,255,0.05);padding:10px;border-radius:8px;margin-bottom:8px}
+  #findReplaceBox input{width:48%;margin-right:2%;margin-bottom:6px}
+</style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Simple File Editor — with Find, Replace, PDF & DOCX</h1>
+      <div style="margin-left:auto" class="hint">Shortcuts: <strong>Ctrl+S</strong> save | <strong>Ctrl+F</strong> find</div>
+    </header>
+
+    <div class="controls">
+      <input id="filename" type="text" placeholder="filename.txt" value="myfile.txt" />
+      <select id="filetype">
+        <option value="text/plain">.txt</option>
+        <option value="text/markdown">.md</option>
+        <option value="text/html">.html</option>
+      </select>
+      <button id="saveBtn">Download / Save</button>
+      <button id="savePdfBtn" class="secondary">Save as PDF</button>
+      <button id="saveDocxBtn" class="secondary">Save as DOCX</button>
+      <button id="saveAsBtn" class="secondary">Save to disk</button>
+      <input id="openFile" type="file" style="display:none" />
+      <button id="openBtn" class="secondary">Open file</button>
+      <button id="findBtn" class="secondary">Find & Replace</button>
+      <button id="clearBtn" class="secondary">Clear</button>
+    </div>
+
+    <div id="findReplaceBox">
+      <input type="text" id="findText" placeholder="Find..." />
+      <input type="text" id="replaceText" placeholder="Replace with..." />
+      <button id="findNextBtn">Find Next</button>
+      <button id="replaceBtn">Replace</button>
+      <button id="replaceAllBtn">Replace All</button>
+      <button id="closeFindBtn" class="secondary">Close</button>
+    </div>
+
+    <div class="editor-wrap">
+      <textarea id="editor" placeholder="Type here..."></textarea>
+</div>
+<div>
+      <aside class="sidebar">
+        <div><strong>Current file:</strong> <span id="currFileName">-</span></div>
+        <div><strong>Size:</strong> <span id="fileSize">0 bytes</span></div>
+        <div><strong>Last saved:</strong> <span id="lastSaved">Never</span></div>
+        <div><strong>Support:</strong> <span id="supportInfo"></span></div>
+        <div class="status" id="status">Ready</div>
+      </aside>
+    </div>
+  
+
+<script>
+  const editor = document.getElementById('editor');
+  const filenameInput = document.getElementById('filename');
+  const filetypeSelect = document.getElementById('filetype');
+  const saveBtn = document.getElementById('saveBtn');
+  const saveAsBtn = document.getElementById('saveAsBtn');
+  const openBtn = document.getElementById('openBtn');
+  const openFile = document.getElementById('openFile');
+  const clearBtn = document.getElementById('clearBtn');
+  const savePdfBtn = document.getElementById('savePdfBtn');
+  const saveDocxBtn = document.getElementById('saveDocxBtn');
+
+  const currFileName = document.getElementById('currFileName');
+  const fileSize = document.getElementById('fileSize');
+  const lastSaved = document.getElementById('lastSaved');
+  const status = document.getElementById('status');
+  const supportInfo = document.getElementById('supportInfo');
+  const findBox = document.getElementById('findReplaceBox');
+
+  const findBtn = document.getElementById('findBtn');
+  const findText = document.getElementById('findText');
+  const replaceText = document.getElementById('replaceText');
+  const findNextBtn = document.getElementById('findNextBtn');
+  const replaceBtn = document.getElementById('replaceBtn');
+  const replaceAllBtn = document.getElementById('replaceAllBtn');
+  const closeFindBtn = document.getElementById('closeFindBtn');
+
+  let fileHandle = null;
+  let lastFindIndex = -1;
+
+  function updateMeta() {
+    const text = editor.value || '';
+    currFileName.textContent = fileHandle ? (fileHandle.name || filenameInput.value) : filenameInput.value || '-';
+    fileSize.textContent = new Blob([text]).size + ' bytes';
+  }
+
+  supportInfo.textContent = (window.showSaveFilePicker ? 'File System Access API supported' : 'Not supported');
+
+  function downloadBlob(filename, content, mime) {
+    const blob = new Blob([content], {type: mime});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  saveBtn.onclick = async () => {
+    const content = editor.value;
+    const fname = filenameInput.value.trim() || 'untitled.txt';
+    const mime = filetypeSelect.value;
+
+    if (fileHandle && fileHandle.createWritable) {
+      try {
+        const writable = await fileHandle.createWritable();
+        await writable.write(content);
+        await writable.close();
+        lastSaved.textContent = new Date().toLocaleString();
+        status.textContent = 'Saved to disk';
+        updateMeta();
+        return;
+      } catch {}
+    }
+    downloadBlob(fname, content, mime);
+    lastSaved.textContent = new Date().toLocaleString();
+    status.textContent = 'Downloaded';
+    updateMeta();
+  };
+
+  saveAsBtn.onclick = async () => {
+    if (!window.showSaveFilePicker) return alert('Not supported in this browser');
+    try {
+      const opts = { types: [{ description: 'Text files', accept: { [filetypeSelect.value]: ['.' + (filenameInput.value.split('.').pop() || 'txt')] } }] };
+      fileHandle = await window.showSaveFilePicker(opts);
+      const writable = await fileHandle.createWritable();
+      await writable.write(editor.value);
+      await writable.close();
+      lastSaved.textContent = new Date().toLocaleString();
+      status.textContent = 'Saved';
+      updateMeta();
+    } catch (err) { status.textContent = 'Save cancelled'; }
+  };
+
+  openBtn.onclick = () => openFile.click();
+  openFile.onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    filenameInput.value = f.name;
+    editor.value = await f.text();
+    fileHandle = null;
+    lastSaved.textContent = 'Opened: ' + new Date().toLocaleString();
+    status.textContent = 'File opened';
+    updateMeta();
+  };
+
+  clearBtn.onclick = () => {
+    if (confirm('Clear editor?')) { editor.value = ''; updateMeta(); }
+  };
+
+  window.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveBtn.click(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); toggleFindBox(true); }
+  });
+
+  function toggleFindBox(show) {
+    findBox.style.display = show ? 'block' : 'none';
+    if (show) findText.focus();
+  }
+  findBtn.onclick = () => toggleFindBox(true);
+  closeFindBtn.onclick = () => toggleFindBox(false);
+
+  // ---- Find & Replace Logic ----
+  function findNext() {
+    const text = editor.value;
+    const search = findText.value;
+    if (!search) return;
+    const start = editor.selectionEnd;
+    let index = text.indexOf(search, start);
+    if (index === -1 && start > 0) index = text.indexOf(search, 0);
+    if (index === -1) { alert('Not found'); return; }
+    editor.focus();
+    editor.setSelectionRange(index, index + search.length);
+    lastFindIndex = index;
+  }
+
+  function replaceCurrent() {
+    if (lastFindIndex === -1) return findNext();
+    const text = editor.value;
+    const search = findText.value;
+    const replace = replaceText.value;
+    const before = text.slice(0, lastFindIndex);
+    const after = text.slice(lastFindIndex + search.length);
+    editor.value = before + replace + after;
+    editor.focus();
+    editor.setSelectionRange(lastFindIndex, lastFindIndex + replace.length);
+    updateMeta();
+    lastFindIndex = -1;
+  }
+
+  function replaceAll() {
+    const search = findText.value;
+    const replace = replaceText.value;
+    if (!search) return;
+    const count = (editor.value.match(new RegExp(search, 'g')) || []).length;
+    editor.value = editor.value.split(search).join(replace);
+    updateMeta();
+    alert(`Replaced ${count} occurrence(s).`);
+  }
+
+  findNextBtn.onclick = findNext;
+  replaceBtn.onclick = replaceCurrent;
+  replaceAllBtn.onclick = replaceAll;
+
+  // ---- Save as PDF ----
+  savePdfBtn.onclick = () => {
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF();
+    const text = editor.value;
+    const lines = pdf.splitTextToSize(text, 180);
+    pdf.text(lines, 10, 10);
+    pdf.save((filenameInput.value || 'myfile') + '.pdf');
+    status.textContent = 'PDF saved';
+  };
+
+  // ---- Save as DOCX ----
+  saveDocxBtn.onclick = async () => {
+    const { Document, Packer, Paragraph } = window.docx;
+    const doc = new Document({
+      sections: [{ children: [new Paragraph(editor.value)] }]
+    });
+    const blob = await Packer.toBlob(doc);
+    saveAs(blob, (filenameInput.value || 'myfile') + '.docx');
+    status.textContent = 'DOCX saved';
+  };
+
+  editor.addEventListener('input', updateMeta);
+  filenameInput.addEventListener('input', updateMeta);
+  updateMeta();
+</script>
+</body>
+</html>
